@@ -1,0 +1,44 @@
+components_manager:
+  task_processors:
+    main-task-processor:
+      worker_threads: 2
+    fs-task-processor:
+      worker_threads: 2
+  default_task_processor: main-task-processor
+
+  components:
+    server:
+      listener:
+        port: 8080
+        task_processor: main-task-processor
+    logging:
+      fs-task-processor: fs-task-processor
+      loggers:
+        default:
+          file_path: '@stderr'
+          level: info
+          overflow_behavior: discard
+    dns-client:
+      fs-task-processor: fs-task-processor
+    testsuite-support:
+    payments-database:
+      dbconnection: 'postgresql://vyshmarket:vyshmarket@postgres:5432/payments_db'
+      blocking_task_processor: fs-task-processor
+      dns_resolver: async
+
+    handler-health:
+      path: /health
+      method: GET
+      task_processor: main-task-processor
+    handler-account-create:
+      path: /accounts
+      method: POST
+      task_processor: main-task-processor
+    handler-account-topup:
+      path: /accounts/topup
+      method: POST
+      task_processor: main-task-processor
+    handler-account-balance:
+      path: /accounts/balance
+      method: GET
+      task_processor: main-task-processor
