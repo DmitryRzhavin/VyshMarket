@@ -44,5 +44,17 @@ services:
     ports:
       - "8083:8080"
 
+  orders:
+    build: ./orders
+    container_name: vm-orders
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8082:8080"
+
 volumes:
   pg_data:

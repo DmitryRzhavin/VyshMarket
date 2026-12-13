@@ -1,0 +1,11 @@
+{
+  "rabbitmq_settings": {
+    "rabbit": {
+      "hosts": ["rabbitmq"],
+      "port": 5672,
+      "login": "vyshmarket",
+      "password": "vyshmarket",
+      "vhost": "/"
+    }
+  }
+}

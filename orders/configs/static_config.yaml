@@ -1,0 +1,71 @@
+components_manager:
+  task_processors:
+    main-task-processor:
+      worker_threads: 2
+    fs-task-processor:
+      worker_threads: 2
+  default_task_processor: main-task-processor
+
+  components:
+    server:
+      listener:
+        port: 8080
+        task_processor: main-task-processor
+    logging:
+      fs-task-processor: fs-task-processor
+      loggers:
+        default:
+          file_path: '@stderr'
+          level: info
+          overflow_behavior: discard
+    dns-client:
+      fs-task-processor: fs-task-processor
+    testsuite-support:
+
+    secdist: {}
+    default-secdist-provider:
+      config: /app/configs/secdist.json
+      missing-ok: false
+
+    orders-database:
+      dbconnection: 'postgresql://vyshmarket:vyshmarket@postgres:5432/orders_db'
+      blocking_task_processor: fs-task-processor
+      dns_resolver: async
+
+    rabbit:
+      min_pool_size: 2
+      max_pool_size: 5
+      max_in_flight_requests: 5
+      use_secure_connection: false
+
+    payment-result-consumer:
+      rabbit_name: rabbit
+      queue: orders.payment_result
+      prefetch_count: 1
+
+    outbox-publisher:
+
+    handler-health:
+      path: /health
+      method: GET
+      task_processor: main-task-processor
+    handler-catalog:
+      path: /catalog
+      method: GET
+      task_processor: main-task-processor
+    handler-orders:
+      path: /orders
+      method: GET,POST
+      task_processor: main-task-processor
+    handler-order-get:
+      path: /orders/{id}
+      method: GET
+      task_processor: main-task-processor
+    handler-seller-products:
+      path: /seller/products
+      method: GET
+      task_processor: main-task-processor
+    handler-seller-stats:
+      path: /seller/stats
+      method: GET
+      task_processor: main-task-processor
