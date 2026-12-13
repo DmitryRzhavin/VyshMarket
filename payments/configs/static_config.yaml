@@ -21,10 +21,29 @@ components_manager:
     dns-client:
       fs-task-processor: fs-task-processor
     testsuite-support:
+
+    secdist: {}
+    default-secdist-provider:
+      config: /app/configs/secdist.json
+      missing-ok: false
+
     payments-database:
       dbconnection: 'postgresql://vyshmarket:vyshmarket@postgres:5432/payments_db'
       blocking_task_processor: fs-task-processor
       dns_resolver: async
+
+    rabbit:
+      min_pool_size: 2
+      max_pool_size: 5
+      max_in_flight_requests: 5
+      use_secure_connection: false
+
+    order-created-consumer:
+      rabbit_name: rabbit
+      queue: payments.order_created
+      prefetch_count: 1
+
+    outbox-publisher:
 
     handler-health:
       path: /health

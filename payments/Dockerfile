@@ -7,6 +7,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build -j2
 
 COPY configs/static_config.yaml /app/configs/static_config.yaml
+COPY configs/secdist.json /app/configs/secdist.json
 
 ENTRYPOINT []
 EXPOSE 8080
