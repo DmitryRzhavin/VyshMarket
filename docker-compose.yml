@@ -41,8 +41,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    ports:
-      - "8083:8080"
+    # ports:  # внутренний порт закрыт: доступ только через gateway
+    #   - "8083:8080"
 
   orders:
     build: ./orders
@@ -53,8 +53,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    ports:
-      - "8082:8080"
+    # ports:  # внутренний порт закрыт: доступ только через gateway
+    #   - "8082:8080"
 
   gateway:
     image: nginx:1.27-alpine

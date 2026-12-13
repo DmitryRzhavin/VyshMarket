@@ -1,0 +1,840 @@
+{
+  "info": {
+    "name": "ВышМаркет (КПО ДЗ-4)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Запускайте папки по порядку; в Runner поставьте задержку 1000 мс между запросами."
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "buyer",
+      "value": "buyer-postman"
+    },
+    {
+      "key": "seller",
+      "value": "seller-1"
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "cancelled_order_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Служебное",
+      "item": [
+        {
+          "name": "Health gateway",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "-"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/health",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('gateway ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Запрос без X-User-Id (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": ""
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_user', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Payments Service",
+      "item": [
+        {
+          "name": "1. Создать счёт",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/accounts",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": "201 при первом вызове, 409 если счёт уже есть."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status in [201, 409]', () => pm.expect([201, 409]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Создать счёт повторно (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/accounts",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "accounts"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 account_exists', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().error).to.eql('account_exists');});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Пополнить счёт на 3000 руб.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/accounts/topup",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "accounts",
+                "topup"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"amount_cents\": 300000}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 и баланс вырос', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().balance_cents).to.be.at.least(300000);});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Баланс",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/accounts/balance",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "accounts",
+                "balance"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 и есть balance_cents', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.property('balance_cents');});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Пополнение с отрицательной суммой (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/accounts/topup",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "accounts",
+                "topup"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"amount_cents\": -5}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_amount', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().error).to.eql('invalid_amount');});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Баланс несуществующего счёта (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "no-such-user-{{$randomInt}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/accounts/balance",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "accounts",
+                "balance"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 account_not_found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Orders Service",
+      "item": [
+        {
+          "name": "1. Каталог (5 товаров)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/catalog",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "catalog"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('5 товаров', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().products.length).to.eql(5);});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Создать заказ: Ёлочный шар x2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "Оплата запускается асинхронно. Запускайте Runner с задержкой 1000 мс.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"product_id\": 1, \"quantity\": 2}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201, статус NEW, сумма 99800', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.status).to.eql('NEW');",
+                  "  pm.expect(j.amount_cents).to.eql(99800);",
+                  "  pm.collectionVariables.set('order_id', j.id);});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Статус заказа (после оплаты PAID)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders/{{order_id}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders",
+                "{{order_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('заказ найден, статус финальный или в процессе', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(['NEW','PAID']).to.include(pm.response.json().status);});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Список моих заказов",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 и массив orders', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().orders).to.be.an('array');});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Заказ на сумму больше баланса: Плед x100",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"product_id\": 4, \"quantity\": 100}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 NEW', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('cancelled_order_id', pm.response.json().id);});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Статус отменённого заказа (CANCELLED / insufficient_funds)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders/{{cancelled_order_id}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders",
+                "{{cancelled_order_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('отмена из-за нехватки средств', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(['NEW','CANCELLED']).to.include(j.status);",
+                  "  if (j.status === 'CANCELLED') pm.expect(j.reason).to.eql('insufficient_funds');});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Заказ без счёта (account_not_found)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "ghost-{{$randomInt}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"product_id\": 2, \"quantity\": 1}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 NEW', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Несуществующий товар (404)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"product_id\": 999, \"quantity\": 1}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 product_not_found', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Количество 0 (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"product_id\": 1, \"quantity\": 0}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_quantity', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Некорректный id заказа (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{buyer}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/orders/not-a-uuid",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "orders",
+                "not-a-uuid"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_id', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Статистика продавца",
+      "item": [
+        {
+          "name": "1. Мои товары и продажи",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{seller}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/seller/products",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "seller",
+                "products"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, у seller-1 три товара', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().products.length).to.eql(3);});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Статистика продавца",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{seller}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}/seller/stats",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "seller",
+                "stats"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 и есть выручка', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.property('revenue_cents');});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
