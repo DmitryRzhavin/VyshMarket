@@ -32,5 +32,15 @@ services:
       timeout: 5s
       retries: 20
 
+  payments:
+    build: ./payments
+    container_name: vm-payments
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8083:8080"
+
 volumes:
   pg_data:
