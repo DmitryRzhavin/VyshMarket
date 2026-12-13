@@ -41,7 +41,7 @@ components_manager:
     order-created-consumer:
       rabbit_name: rabbit
       queue: payments.order_created
-      prefetch_count: 1
+      prefetch_count: 10
 
     outbox-publisher:
 
