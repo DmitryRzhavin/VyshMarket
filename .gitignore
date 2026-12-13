@@ -4,3 +4,9 @@ build/
 .idea/
 *.o
 *.log
+uploads/
+uploads/
+*.log
+.DS_Store
+uploads/
+*.log

@@ -69,3 +69,24 @@ components_manager:
       path: /seller/stats
       method: GET
       task_processor: main-task-processor
+    handler-auth:
+      path: /auth/{action}
+      method: GET,POST
+      task_processor: main-task-processor
+    handler-order-cancel:
+      path: /orders/{id}/cancel
+      method: POST
+      task_processor: main-task-processor
+    handler-seller-product-create:
+      path: /seller/product
+      method: POST
+      task_processor: main-task-processor
+      max_request_size: 25000000
+    handler-seller-product-delete:
+      path: /seller/product/{id}
+      method: DELETE
+      task_processor: main-task-processor
+    handler-seller-sales:
+      path: /seller/sales
+      method: GET
+      task_processor: main-task-processor

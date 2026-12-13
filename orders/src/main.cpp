@@ -7,6 +7,9 @@
 #include <userver/urabbitmq/component.hpp>
 #include <userver/utils/daemon_run.hpp>
 
+#include "auth.hpp"
+#include "cancel.hpp"
+#include "seller.hpp"
 #include "handlers.hpp"
 #include "messaging.hpp"
 
@@ -20,6 +23,11 @@ int main(int argc, char* argv[]) {
           .Append<o::OrderGetHandler>()
           .Append<o::SellerProductsHandler>()
           .Append<o::SellerStatsHandler>()
+          .Append<o::AuthHandler>()
+          .Append<o::OrderCancelHandler>()
+          .Append<o::SellerProductCreateHandler>()
+          .Append<o::SellerProductDeleteHandler>()
+          .Append<o::SellerSalesHandler>()
           .Append<userver::components::Postgres>("orders-database")
           .Append<userver::components::Secdist>()
           .Append<userver::components::DefaultSecdistProvider>()

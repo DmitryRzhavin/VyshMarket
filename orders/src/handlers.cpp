@@ -1,6 +1,7 @@
 #include "handlers.hpp"
 
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <optional>
 #include <string>
@@ -27,26 +28,32 @@ using userver::storages::postgres::ClusterHostType;
 
 const userver::storages::postgres::Query kSelectProducts{
     "SELECT id, seller_id, name, description, price_cents "
-    "FROM products ORDER BY id"};
+    "FROM products WHERE deleted_at IS NULL ORDER BY id"};
 
 const userver::storages::postgres::Query kSelectProduct{
-    "SELECT seller_id, name, price_cents FROM products WHERE id = $1"};
+    "SELECT seller_id, name, price_cents FROM products "
+    "WHERE id = $1 AND deleted_at IS NULL"};
 
 const userver::storages::postgres::Query kGenUuid{
     "SELECT gen_random_uuid()::text"};
 
 const userver::storages::postgres::Query kInsertOrder{
     "INSERT INTO orders (id, user_id, product_id, product_name, seller_id, "
-    "quantity, amount_cents, status) "
-    "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, 'NEW')"};
+    "quantity, amount_cents, status, pay_at, idempotency_key) "
+    "VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, 'NEW', "
+    "now() + $9::int * interval '1 second', $8) "
+    "ON CONFLICT (user_id, idempotency_key) "
+    "WHERE idempotency_key IS NOT NULL DO NOTHING"};
 
 const userver::storages::postgres::Query kInsertOutbox{
-    "INSERT INTO outbox (message_id, routing_key, payload) "
-    "VALUES ($1::uuid, $2, $3::text::jsonb)"};
+    "INSERT INTO outbox (message_id, routing_key, payload, available_at) "
+    "SELECT $1::uuid, $2::text, $3::text::jsonb, pay_at "
+    "FROM orders WHERE id = $4::uuid"};
 
 const userver::storages::postgres::Query kListOrders{R"(
 SELECT id::text AS id, product_id, product_name, quantity, amount_cents,
        status, reason,
+       GREATEST(0, CEIL(EXTRACT(EPOCH FROM (pay_at - now()))))::int AS seconds_left,
        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
 FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200
 )"};
@@ -54,8 +61,17 @@ FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200
 const userver::storages::postgres::Query kGetOrder{R"(
 SELECT id::text AS id, product_id, product_name, quantity, amount_cents,
        status, reason,
+       GREATEST(0, CEIL(EXTRACT(EPOCH FROM (pay_at - now()))))::int AS seconds_left,
        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
 FROM orders WHERE id = $1::uuid AND user_id = $2
+)"};
+
+const userver::storages::postgres::Query kGetOrderByKey{R"(
+SELECT id::text AS id, product_id, product_name, quantity, amount_cents,
+       status, reason,
+       GREATEST(0, CEIL(EXTRACT(EPOCH FROM (pay_at - now()))))::int AS seconds_left,
+       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+FROM orders WHERE user_id = $1 AND idempotency_key = $2
 )"};
 
 const userver::storages::postgres::Query kSellerProducts{R"(
@@ -63,7 +79,7 @@ SELECT p.id, p.name, p.price_cents,
        COALESCE(SUM(o.quantity) FILTER (WHERE o.status = 'PAID'), 0)::bigint AS sold_quantity,
        COALESCE(SUM(o.amount_cents) FILTER (WHERE o.status = 'PAID'), 0)::bigint AS revenue_cents
 FROM products p LEFT JOIN orders o ON o.product_id = p.id
-WHERE p.seller_id = $1
+WHERE p.seller_id = $1 AND p.deleted_at IS NULL
 GROUP BY p.id, p.name, p.price_cents ORDER BY p.id
 )"};
 
@@ -84,6 +100,7 @@ Value OrderJson(const Row& row) {
   b["quantity"] = row["quantity"].template As<std::int32_t>();
   b["amount_cents"] = row["amount_cents"].template As<std::int64_t>();
   b["status"] = row["status"].template As<std::string>();
+  b["seconds_left"] = row["seconds_left"].template As<std::int32_t>();
   const auto reason =
       row["reason"].template As<std::optional<std::string>>();
   if (reason) b["reason"] = *reason;
@@ -100,6 +117,21 @@ std::string UserOr400(const HttpRequest& request, bool& ok) {
 constexpr std::string_view kNoUserMsg =
     "Заголовок X-User-Id обязателен (до 100 символов)";
 
+// Пауза между созданием заказа и отправкой оплаты (окно для отмены).
+// По умолчанию 30 с, для тестов ORDER_PAY_DELAY_SECONDS=0.
+std::int32_t PayDelaySeconds() {
+  static const std::int32_t value = [] {
+    const char* env = std::getenv("ORDER_PAY_DELAY_SECONDS");
+    if (!env) return 30;
+    try {
+      const int v = std::stoi(env);
+      return (v < 0 || v > 3600) ? 30 : v;
+    } catch (...) {
+      return 30;
+    }
+  }();
+  return value;
+}    
 }  // namespace
 
 // ---------------- /health ----------------
@@ -174,6 +206,12 @@ std::string OrdersHandler::CreateOrder(HttpRequest& request,
   if (quantity < 1 || quantity > kMaxQuantity)
     return Fail(request, HttpStatus::kBadRequest, "invalid_quantity",
                 "Количество должно быть от 1 до 100");
+    const std::string idem_key = request.GetHeader("Idempotency-Key");
+  if (idem_key.size() > 100)
+    return Fail(request, HttpStatus::kBadRequest, "invalid_idempotency_key",
+                "Idempotency-Key должен быть не длиннее 100 символов");
+  std::optional<std::string> idem_opt;
+  if (!idem_key.empty()) idem_opt = idem_key;
 
   auto tx = pg_->Begin("orders_create", ClusterHostType::kMaster, {});
 
@@ -194,9 +232,20 @@ std::string OrdersHandler::CreateOrder(HttpRequest& request,
   const std::string message_id =
       tx.Execute(kGenUuid).AsSingleRow<std::string>();
 
-  tx.Execute(kInsertOrder, order_id, user_id,
-             static_cast<std::int32_t>(product_id), product_name, seller_id,
-             static_cast<std::int32_t>(quantity), amount);
+    const auto inserted = tx.Execute(
+      kInsertOrder, order_id, user_id, static_cast<std::int32_t>(product_id),
+      product_name, seller_id, static_cast<std::int32_t>(quantity), amount,
+      idem_opt, PayDelaySeconds());
+  if (inserted.RowsAffected() == 0) {
+    // Повтор с тем же Idempotency-Key: возвращаем уже созданный заказ.
+    tx.Rollback();
+    const auto existing = pg_->Execute(ClusterHostType::kMaster,
+                                       kGetOrderByKey, user_id, idem_key);
+    if (existing.IsEmpty())
+      return Fail(request, HttpStatus::kConflict, "idempotency_conflict",
+                  "Повторите запрос");
+    return Reply(request, HttpStatus::kOk, OrderJson(existing.Front()));
+  }
 
   // Transactional Outbox: событие пишется атомарно вместе с заказом.
   ValueBuilder event;
@@ -205,7 +254,7 @@ std::string OrdersHandler::CreateOrder(HttpRequest& request,
   event["user_id"] = user_id;
   event["amount_cents"] = amount;
   tx.Execute(kInsertOutbox, message_id, std::string{"order.created"},
-             userver::formats::json::ToString(event.ExtractValue()));
+             userver::formats::json::ToString(event.ExtractValue()), order_id);
   tx.Commit();
 
   ValueBuilder out;
@@ -215,6 +264,7 @@ std::string OrdersHandler::CreateOrder(HttpRequest& request,
   out["quantity"] = static_cast<std::int32_t>(quantity);
   out["amount_cents"] = amount;
   out["status"] = "NEW";
+  out["seconds_left"] = PayDelaySeconds();
   return Reply(request, HttpStatus::kCreated, out.ExtractValue());
 }
 

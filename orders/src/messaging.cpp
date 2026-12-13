@@ -34,7 +34,7 @@ const pg::Query kApplyResult{
 
 const pg::Query kSelectOutbox{
     "SELECT id, routing_key, payload::text AS payload FROM outbox "
-    "WHERE published_at IS NULL ORDER BY id LIMIT 50 "
+        "WHERE published_at IS NULL AND available_at <= now() ORDER BY id LIMIT 50 "
     "FOR UPDATE SKIP LOCKED"};
 
 const pg::Query kMarkPublished{

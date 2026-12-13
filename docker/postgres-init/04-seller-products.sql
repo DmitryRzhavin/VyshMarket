@@ -1,0 +1,4 @@
+\connect orders_db
+
+ALTER TABLE products ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+CREATE SEQUENCE IF NOT EXISTS product_id_seq START 100;
